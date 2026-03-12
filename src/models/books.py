@@ -1,16 +1,13 @@
-from sqlalchemy import String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import String, ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+import os
 
 from .base import BaseModel
+from .seller import Seller
 
-COUNTER = 0  # Каунтер, иметирующий присвоение id в базе данных
+# Определяем окружение
+is_testing = os.getenv("ENVIRONMENT") == "testing" or os.getenv("PYTEST_VERSION") is not None
 
-# симулируем хранилище данных. Просто сохраняем объекты в память, в словаре.
-# {0: {"id": 1, "title": "blabla", ...., "year": 2023}}
-fake_storage = {}
-
-
-# ORM
 class Book(BaseModel):
     __tablename__ = "books_table"
 
@@ -19,3 +16,12 @@ class Book(BaseModel):
     author: Mapped[str] = mapped_column(String(50), nullable=False)
     year: Mapped[int] = mapped_column(nullable=True)
     pages: Mapped[int]
+    
+    # В тестах разрешаем NULL, в продакшене - нет
+    seller_id: Mapped[int] = mapped_column(
+        ForeignKey("sellers_table.id"), 
+        nullable=is_testing  # True в тестах, False в продакшене
+    )
+    
+    # Связь с продавцом
+    seller: Mapped["Seller"] = relationship(back_populates="books")

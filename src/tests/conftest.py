@@ -17,10 +17,6 @@ from src.models import books  # noqa
 from src.models.base import BaseModel
 from src.models.books import Book  # noqa F401
 
-# Переопределяем движок для запуска тестов и подключаем его к тестовой базе.
-# Это решает проблему с сохранностью данных в основной базе приложения.
-# Фикстуры тестов их не зачистят.
-# и обеспечивает чистую среду для запуска тестов. В ней не будет лишних записей.
 async_test_engine = create_async_engine(
     settings.database_test_url,
     echo=True,
@@ -69,9 +65,6 @@ def override_get_async_session(db_session):
 
     return _override_get_async_session
 
-
-# Мы не можем создать 2 приложения (app) - это приведет к ошибкам.
-# Поэтому, на время запуска тестов мы подменяем там зависимость с сессией
 @pytest.fixture(scope="function")
 def test_app(override_get_async_session):
     from src.configurations.database import get_async_session

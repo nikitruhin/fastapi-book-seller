@@ -1,65 +1,72 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List
 
 from src.configurations.database import get_async_session
-from src.schemas import IncomingBook, PatchBook, ReturnedAllBooks, ReturnedBook
-from src.services import BookService
+from src.schemas.books import IncomingBook, ReturnedBook, ReturnedAllBooks
+from src.services.books import BookService
+from src.services.auth import get_current_seller
+from src.models.seller import Seller
 
-books_router = APIRouter(prefix="/books", tags=["books"])
-
-DBSession = Annotated[AsyncSession, Depends(get_async_session)]
+router = APIRouter(prefix="/books", tags=["books"])
 
 
-@books_router.get("/", response_model=ReturnedAllBooks)
-async def get_all_books(session: DBSession):
+@router.post("/", response_model=ReturnedBook, status_code=status.HTTP_201_CREATED)
+async def create_book(
+    book: IncomingBook,
+    session: AsyncSession = Depends(get_async_session),
+    current_seller: Seller = Depends(get_current_seller)
+):
+    if book.seller_id != current_seller.id:
+        raise HTTPException(status_code=403, detail="Not authorized to create book for another seller")
+    
+    new_book = await BookService(session).add_book(book)
+    return new_book
+
+
+@router.get("/", response_model=ReturnedAllBooks)
+async def get_all_books(
+    session: AsyncSession = Depends(get_async_session)
+):
     books = await BookService(session).get_all_books()
     return {"books": books}
 
 
-@books_router.post("/", response_model=ReturnedBook, status_code=status.HTTP_201_CREATED)
-async def create_book(book: IncomingBook, session: DBSession):
-    new_book = await BookService(session).add_book(book)
-
-    return new_book
-
-
-@books_router.get("/{book_id}", response_model=ReturnedBook)
-async def get_single_book(book_id: int, session: DBSession):
+@router.get("/{book_id}", response_model=ReturnedBook)
+async def get_single_book(
+    book_id: int,
+    session: AsyncSession = Depends(get_async_session)
+):
     book = await BookService(session).get_single_book(book_id)
-
-    if book is not None:
-        return book
-
-    return Response(status_code=status.HTTP_404_NOT_FOUND)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return book
 
 
-@books_router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_book(book_id: int, session: DBSession):
-
-    deleted_book = await BookService(session).delete_book(book_id)
-
-    if not deleted_book:
-        return Response(status_code=status.HTTP_404_NOT_FOUND)
-
-
-@books_router.put("/{book_id}", response_model=ReturnedBook)
-async def update_book(book_id: int, new_book_data: ReturnedBook, session: DBSession):
-
-    updated_book = await BookService(session).update_book(book_id, new_book_data)
-
-    if not updated_book:
-        return Response(status_code=status.HTTP_404_NOT_FOUND)
-
+@router.put("/{book_id}", response_model=ReturnedBook)
+async def update_book(
+    book_id: int,
+    book_data: ReturnedBook,
+    session: AsyncSession = Depends(get_async_session),
+    current_seller: Seller = Depends(get_current_seller)
+):
+    existing_book = await BookService(session).get_single_book(book_id)
+    if not existing_book:
+        raise HTTPException(status_code=404, detail="Book not found")
+    
+    if existing_book.seller_id != current_seller.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this book")
+    
+    updated_book = await BookService(session).update_book(book_id, book_data)
     return updated_book
 
 
-@books_router.patch("/{book_id}", response_model=ReturnedBook)
-async def patch_book(book_id: int, patched_book: PatchBook, session: DBSession):
-    book = await BookService(session).partial_update_book(book_id, patched_book)
-
-    if not book:
-        return Response(status_code=status.HTTP_404_NOT_FOUND)
-
-    return book
+@router.delete("/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_book(
+    book_id: int,
+    session: AsyncSession = Depends(get_async_session)
+):
+    deleted = await BookService(session).delete_book(book_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return None
